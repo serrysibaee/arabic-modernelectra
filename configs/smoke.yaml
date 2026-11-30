@@ -1,0 +1,13 @@
+# Tiny synthetic run for CPU / laptop checks:  python -m araedge.train --config configs/smoke.yaml
+base: base.yaml
+backend: hf
+out_dir: runs/smoke_gen
+mode: generator
+model: {num_hidden_layers: 2, hidden_size: 64, intermediate_size: 128, num_attention_heads: 2, embedding_size: 32}
+data:
+  micro_batch_tokens: 2048
+  prefetch: 2
+  synthetic: {vocab_size: 1000, min_len: 16, max_len: 120}
+generator: {checkpoint: runs/smoke_gen/final}
+objective: {logit_chunk: 512, diag_every: 5}
+train: {steps: 10, grad_accum: 2, lr: 1.0e-3, warmup: 0.2, stable: 0.5, decay: 0.3, log_every: 5, save_every: 5, keep_last: 1}

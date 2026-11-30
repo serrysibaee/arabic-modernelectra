@@ -1,0 +1,8 @@
+# Small 4-layer generator for the ablation grid (~2B tokens).
+base: base.yaml
+mode: generator
+out_dir: runs/gen_s
+seed: 43
+model: {num_hidden_layers: 4}
+data: {rows: data/rows/ablation.npy}
+train: {steps: 1600, warmup: 0.05, stable: 0.85, decay: 0.10, final_lr_ratio: 0.1, save_every: 400}

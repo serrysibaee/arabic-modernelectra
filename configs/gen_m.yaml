@@ -1,0 +1,13 @@
+# Generator for AraEdge-M: 8 layers (half the discriminator), MLM p=0.3, ~10B tokens.
+base: base.yaml
+mode: generator
+out_dir: runs/gen_m
+seed: 43
+model: {num_hidden_layers: 8}
+train:
+  steps: 7800                  # 2 GPUs x 4 x 160k = 1.28M tokens/step -> ~10B tokens
+  warmup: 0.05
+  stable: 0.85
+  decay: 0.10
+  final_lr_ratio: 0.1
+  save_every: 1000

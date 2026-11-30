@@ -1,0 +1,5 @@
+# Ablation grid (AraEdge-S, ~5B tokens per run): first 6 shards of `matched` (~6B tokens), 512 tokens.
+out: data/rows/ablation.npy
+seed: 0
+sources:
+  - {store: data/tok/matched, max_len: 512, min_len: 32, shards: "0:6"}

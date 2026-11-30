@@ -1,0 +1,5 @@
+# Phase 1 (512 tokens): AraMix `matched`, shards 0-47. Shards 48-49 are kept unseen for the Phase-2 mix.
+out: data/rows/phase1.npy
+seed: 0
+sources:
+  - {store: data/tok/matched, max_len: 512, min_len: 32, shards: "0:48"}

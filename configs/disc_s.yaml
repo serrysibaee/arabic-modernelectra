@@ -1,0 +1,9 @@
+# AraEdge-S (8 layers) for the controlled ablation grid: 5B tokens per run, full WSD decay.
+# Vary with --set objective.window_weight=... / objective.window_max=... / objective.window_combine=concat
+base: base.yaml
+mode: discriminator
+out_dir: runs/disc_s
+model: {num_hidden_layers: 8}
+generator: {checkpoint: runs/gen_s/final}
+data: {rows: data/rows/ablation.npy}
+train: {steps: 3900, warmup: 0.05, stable: 0.80, decay: 0.15, final_lr_ratio: 0.0, save_every: 500}

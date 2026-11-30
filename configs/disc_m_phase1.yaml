@@ -1,0 +1,12 @@
+# AraEdge-M discriminator, Phase 1 (512 tokens), ~50B tokens, no decay (Phase 2 supplies it).
+base: base.yaml
+mode: discriminator
+out_dir: runs/disc_m_phase1
+model: {num_hidden_layers: 16}
+generator: {checkpoint: runs/gen_m/final}
+data: {rows: data/rows/phase1.npy}
+train:
+  steps: 39000                 # 1.28M tokens/step -> ~50B tokens
+  warmup: 0.07
+  stable: 0.93
+  decay: 0.0

@@ -1,0 +1,11 @@
+# data, runs and exports live on the server only
+/data/
+/runs/
+/export/
+/wandb/
+tokenizer/*/train_text.txt
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+*.tmp
