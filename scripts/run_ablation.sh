@@ -7,8 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ -z "${VIRTUAL_ENV:-}" && -f .venv/bin/activate ]]; then source .venv/bin/activate; fi
-NGPU=${NGPU:-2}
-RUN="torchrun --standalone --nproc_per_node ${NGPU} -m araedge.train"
+source scripts/gpus.sh
+pick_gpus "${NGPU:-all}" || exit 1   # default: GPU 2 (scripts/server.env)
+RUN="torchrun --standalone --nproc_per_node ${NGPU} -m araedge.train $(batch_args)"
 WHICH=${1:-all}
 
 if [[ ${DATA:-matched} == hq ]]; then

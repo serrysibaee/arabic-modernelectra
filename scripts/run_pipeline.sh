@@ -9,9 +9,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ -z "${VIRTUAL_ENV:-}" && -f .venv/bin/activate ]]; then source .venv/bin/activate; fi
-NGPU=${NGPU:-2}
+source scripts/gpus.sh
+if ! pick_gpus "${NGPU:-all}"; then [[ ${1:-} =~ ^(gen|phase1|phase2)$ ]] && exit 1; NGPU=${NGPU:-1}; fi
 WORKERS=${WORKERS:-$(nproc)}
-RUN="torchrun --standalone --nproc_per_node ${NGPU} -m araedge.train"
+RUN="torchrun --standalone --nproc_per_node ${NGPU} -m araedge.train $(batch_args)"
 TOK=tokenizer/araedge-64k
 
 case "${1:-}" in

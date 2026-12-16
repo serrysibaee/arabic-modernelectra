@@ -23,6 +23,9 @@ for i in range(torch.cuda.device_count()):
     print(f"GPU {i}:", torch.cuda.get_device_name(i), f"{torch.cuda.get_device_properties(i).total_memory / 2**30:.0f} GB")
 EOF
 
-# Correctness: all unit tests + FlashDeBERTa (packed, Triton) vs transformers eager on the same weights.
+# Correctness: all unit tests + FlashDeBERTa (packed, Triton) vs transformers eager on the same weights,
+# on the configured GPU (scripts/server.env, GPU 2) so other users' busy GPUs are not touched.
+source scripts/gpus.sh
+pick_gpus 1 || echo "WARNING: the test GPU is busy; the GPU test may run out of memory"
 python -m pytest -q tests
 echo "Setup OK. Activate with: source .venv/bin/activate"

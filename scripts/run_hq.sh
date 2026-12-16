@@ -12,9 +12,10 @@
 #
 # Environment (all optional):
 #   BUDGET=10        discriminator tokens in billions (generator gets another 20%)
-#   CUDA_VISIBLE_DEVICES=0,1   which GPUs to use (default: all). NGPU follows it unless set explicitly.
+#   CUDA_VISIBLE_DEVICES=2     which GPUs to use (default: DEFAULT_GPUS in scripts/server.env, i.e. GPU 2)
 #   TOK_PER_STEP=1280000       tokens per optimiser step, kept the same for any GPU count (grad_accum is derived)
 #   MICRO_TOKENS=160000        real tokens per GPU per micro-batch; lower it (e.g. 80000) if a GPU runs out of memory
+#   Keep the same GPUs when resuming a stage (the data position is saved per GPU).
 #   WIKI=1           add Arabic Wikipedia to Phase 1 (~3-5% of tokens); WIKI=0 = AraMix-HQ only
 #   HQ_SHARDS=...    override the AraMix-HQ shard slice (default: stepped slice sized from BUDGET)
 #   WORKERS=...      tokenizer processes (default: min(CPUs, RAM_GB/6))
@@ -29,16 +30,13 @@ if [[ -z "${VIRTUAL_ENV:-}" && -f .venv/bin/activate ]]; then source .venv/bin/a
 STAGE=${1:-}
 BUDGET=${BUDGET:-10}
 WIKI=${WIKI:-1}
-if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
-  NGPU=${NGPU:-$(echo "$CUDA_VISIBLE_DEVICES" | tr ',' '\n' | grep -c .)}
-else
-  NGPU=${NGPU:-$(nvidia-smi -L 2>/dev/null | wc -l)}
+source scripts/gpus.sh
+if ! pick_gpus "${NGPU:-all}"; then          # a busy or missing GPU is fatal only for training
+  [[ $STAGE =~ ^(gen|phase1|phase2|all)$ ]] && exit 1
+  NGPU=${NGPU:-1}
 fi
-[[ "$NGPU" -ge 1 ]] || NGPU=1
-TOK_PER_STEP=${TOK_PER_STEP:-1280000}
-MICRO_TOKENS=${MICRO_TOKENS:-160000}
-ACCUM=$(awk -v t="$TOK_PER_STEP" -v g="$NGPU" -v m="$MICRO_TOKENS" 'BEGIN{a=int(t/(g*m)+0.5); print (a<1?1:a)}')
-BATCH="--set train.grad_accum=${ACCUM} --set data.micro_batch_tokens=${MICRO_TOKENS}"
+BATCH=$(batch_args)
+ACCUM=${BATCH#*grad_accum=}; ACCUM=${ACCUM%% *}
 MEM_GB=$(awk '/MemTotal/ {printf "%d", $2/1048576}' /proc/meminfo)
 WORKERS=${WORKERS:-$(( MEM_GB / 6 < $(nproc) ? MEM_GB / 6 : $(nproc) ))}
 [[ "$WORKERS" -ge 1 ]] || WORKERS=1
