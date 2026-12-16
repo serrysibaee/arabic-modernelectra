@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Small-budget AraEdge-M run on AraMix-HQ (default 10B discriminator tokens; BUDGET=5 for 5B).
 #
+#   bash scripts/run_hq.sh plan          # print GPUs / batch / steps / shards only
 #   bash scripts/run_hq.sh preflight     # GPUs, disk, RAM, HF token, the plan (no download)
 #   bash scripts/run_hq.sh data          # download -> tokenizer -> tokenize -> row indices
 #   bash scripts/run_hq.sh gen           # 8L generator       (20% of BUDGET)
@@ -11,13 +12,15 @@
 #
 # Environment (all optional):
 #   BUDGET=10        discriminator tokens in billions (generator gets another 20%)
-#   NGPU=2           GPUs (default: all visible)
+#   CUDA_VISIBLE_DEVICES=0,1   which GPUs to use (default: all). NGPU follows it unless set explicitly.
+#   TOK_PER_STEP=1280000       tokens per optimiser step, kept the same for any GPU count (grad_accum is derived)
+#   MICRO_TOKENS=160000        real tokens per GPU per micro-batch; lower it (e.g. 80000) if a GPU runs out of memory
 #   WIKI=1           add Arabic Wikipedia to Phase 1 (~3-5% of tokens); WIKI=0 = AraMix-HQ only
 #   HQ_SHARDS=...    override the AraMix-HQ shard slice (default: stepped slice sized from BUDGET)
 #   WORKERS=...      tokenizer processes (default: min(CPUs, RAM_GB/6))
 #   HF_TOKEN=...     Hugging Face token (avoids download rate limits)
 # Extra arguments after a training stage are passed to the trainer, e.g.
-#   bash scripts/run_hq.sh phase1 --set wandb.project=araedge --set data.micro_batch_tokens=80000 --set train.grad_accum=8
+#   bash scripts/run_hq.sh phase1 --set wandb.project=araedge
 # Training stages resume automatically from their latest checkpoint. Run inside tmux.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,8 +29,16 @@ if [[ -z "${VIRTUAL_ENV:-}" && -f .venv/bin/activate ]]; then source .venv/bin/a
 STAGE=${1:-}
 BUDGET=${BUDGET:-10}
 WIKI=${WIKI:-1}
-NGPU=${NGPU:-$(nvidia-smi -L 2>/dev/null | wc -l)}
+if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+  NGPU=${NGPU:-$(echo "$CUDA_VISIBLE_DEVICES" | tr ',' '\n' | grep -c .)}
+else
+  NGPU=${NGPU:-$(nvidia-smi -L 2>/dev/null | wc -l)}
+fi
 [[ "$NGPU" -ge 1 ]] || NGPU=1
+TOK_PER_STEP=${TOK_PER_STEP:-1280000}
+MICRO_TOKENS=${MICRO_TOKENS:-160000}
+ACCUM=$(awk -v t="$TOK_PER_STEP" -v g="$NGPU" -v m="$MICRO_TOKENS" 'BEGIN{a=int(t/(g*m)+0.5); print (a<1?1:a)}')
+BATCH="--set train.grad_accum=${ACCUM} --set data.micro_batch_tokens=${MICRO_TOKENS}"
 MEM_GB=$(awk '/MemTotal/ {printf "%d", $2/1048576}' /proc/meminfo)
 WORKERS=${WORKERS:-$(( MEM_GB / 6 < $(nproc) ? MEM_GB / 6 : $(nproc) ))}
 [[ "$WORKERS" -ge 1 ]] || WORKERS=1
@@ -49,11 +60,11 @@ mkdir -p logs
 if [[ -n "$STAGE" ]]; then exec > >(tee -a "logs/hq_${STAGE}.log") 2>&1; fi
 
 plan() {
-  local per_step=$(( NGPU * 4 * 160000 ))
-  echo "== plan: BUDGET=${BUDGET}B  NGPU=${NGPU}  WIKI=${WIKI}  WORKERS=${WORKERS}  RAM=${MEM_GB}GB"
+  local per_step=$(( NGPU * ACCUM * MICRO_TOKENS ))
+  echo "== plan: BUDGET=${BUDGET}B  NGPU=${NGPU} (GPUs: ${CUDA_VISIBLE_DEVICES:-all})  grad_accum=${ACCUM}  WIKI=${WIKI}  WORKERS=${WORKERS}  RAM=${MEM_GB}GB"
   echo "   AraMix-HQ shards ${HQ_SHARDS} (held out: ${HELDOUT}), FinePDFs-Edu Arabic (all 8 shards)$([[ $WIKI == 1 ]] && echo ', Arabic Wikipedia')"
   awk -v g="$GEN_TOK" -v p1="$P1_TOK" -v p2="$P2_TOK" -v s="$per_step" 'BEGIN{
-    printf "   generator %.1fB tok ~%d steps | phase1 %.1fB tok ~%d steps | phase2 %.1fB tok ~%d steps  (%.2fM tok/step at default batch)\n",
+    printf "   generator %.1fB tok ~%d steps | phase1 %.1fB tok ~%d steps | phase2 %.1fB tok ~%d steps  (%.2fM tok/step)\n",
       g/1e9, g/s+0.999, p1/1e9, p1/s+0.999, p2/1e9, p2/s+0.999, s/1e6 }'
 }
 
@@ -83,6 +94,7 @@ EOF
 }
 
 case "$STAGE" in
+  plan) plan ;;
   preflight)
     plan
     echo "== GPUs";  nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader || echo "   no nvidia-smi"
@@ -122,9 +134,9 @@ case "$STAGE" in
     epochs
     echo "== data ready. Raw parquet (data/raw) can be deleted now to free disk."
     ;;
-  gen)    plan; $RUN --config configs/hq/gen.yaml         --set train.tokens="$GEN_TOK" "${@:2}" ;;
-  phase1) plan; $RUN --config configs/hq/disc_phase1.yaml --set train.tokens="$P1_TOK"  "${@:2}" ;;
-  phase2) plan; $RUN --config configs/hq/disc_phase2.yaml --set train.tokens="$P2_TOK"  "${@:2}" ;;
+  gen)    plan; $RUN --config configs/hq/gen.yaml         $BATCH --set train.tokens="$GEN_TOK" "${@:2}" ;;
+  phase1) plan; $RUN --config configs/hq/disc_phase1.yaml $BATCH --set train.tokens="$P1_TOK"  "${@:2}" ;;
+  phase2) plan; $RUN --config configs/hq/disc_phase2.yaml $BATCH --set train.tokens="$P2_TOK"  "${@:2}" ;;
   export) python scripts/export_hf.py --ckpt runs/hq/disc_phase2/final --tokenizer $TOK --out export/AraEdge-M-HQ ;;
   all)
     for s in data gen phase1 phase2 export; do
@@ -132,5 +144,5 @@ case "$STAGE" in
       bash "$0" "$s" "${@:2}"
     done
     ;;
-  *) echo "usage: [BUDGET=10] [NGPU=2] [WIKI=1] $0 {preflight|data|gen|phase1|phase2|export|all} [--set key=value ...]"; exit 1 ;;
+  *) echo "usage: [BUDGET=10] [CUDA_VISIBLE_DEVICES=0,1] [WIKI=1] $0 {plan|preflight|data|gen|phase1|phase2|export|all} [--set key=value ...]"; exit 1 ;;
 esac

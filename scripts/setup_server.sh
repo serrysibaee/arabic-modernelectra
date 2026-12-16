@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# One-time environment setup on the GPU server (Linux, CUDA 12.x driver).
-#   bash scripts/setup_server.sh
+# One-time environment setup on the GPU server (Linux, CUDA 12.x driver). Creates ./.venv (no system changes).
+#   bash scripts/setup_server.sh                 # re-run safely; for a clean start: rm -rf .venv first
+# Works from a conda shell too: the venv is built from `python3` (or PYTHON=/path/to/python3.11).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,8 +12,9 @@ $PY -m venv .venv
 source .venv/bin/activate
 pip install -U pip wheel
 pip install torch --index-url "https://download.pytorch.org/whl/${CUDA_WHL}"
-pip install -e ".[flash,hf,dev]"
-pip install datasets wandb
+# one resolver run for everything, so nothing upgrades huggingface_hub past what transformers allows
+pip install -e ".[flash,hf,dev,data]"
+pip check || echo "WARNING: pip check reported conflicts (see above)"
 
 python - <<'EOF'
 import torch, flashdeberta, triton

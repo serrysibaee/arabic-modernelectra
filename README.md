@@ -63,7 +63,7 @@ GPUs keeps the token budget.
 
 ```bash
 git clone https://github.com/serrysibaee/arabic-modernelectra && cd arabic-modernelectra
-CUDA_WHL=cu124 bash scripts/setup_server.sh      # venv, torch, flashdeberta, tests incl. flash≡hf
+CUDA_WHL=cu124 bash scripts/setup_server.sh      # ./.venv with torch, flashdeberta, ...; runs the tests incl. flash≡hf
 export HF_TOKEN=hf_...                           # optional, avoids download rate limits
 
 bash scripts/run_hq.sh preflight                 # GPUs, disk, RAM, plan + dry-run of the downloads
@@ -81,8 +81,11 @@ BUDGET=10 bash scripts/run_hq.sh all             # data -> gen -> phase1 -> phas
   `data/raw/` after the `data` stage. 64 GB of RAM is enough.
 - **Epoch report.** At the end, the `data` stage prints how many epochs each phase will read. If Phase 1 would
   repeat data, it tells you how to take more shards.
-- **Out of GPU memory.** Pass `--set data.micro_batch_tokens=80000 --set train.grad_accum=8` after a training
-  stage. The token budget stays the same.
+- **Which GPUs.** By default the run uses every GPU on the machine. To use particular ones, set them, for
+  example `CUDA_VISIBLE_DEVICES=0,1 BUDGET=10 bash scripts/run_hq.sh all`. Tokens per step stay at 1.28M for any
+  GPU count (`grad_accum` is derived), so 2, 4 or 8 GPUs train the same model; more GPUs only finish sooner.
+- **Out of GPU memory.** Re-run the stage with `MICRO_TOKENS=80000`. `grad_accum` doubles automatically, so
+  tokens per step and the token budget stay the same.
 - **Ablations on the same data.** Run `DATA=hq bash scripts/run_ablation.sh`.
 
 ## Running on the server (2× A100 80GB) — full AraMix run

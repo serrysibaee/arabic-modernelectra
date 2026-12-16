@@ -8,6 +8,7 @@
 # Every training stage resumes automatically if re-run. Use tmux/screen or nohup on the server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ -z "${VIRTUAL_ENV:-}" && -f .venv/bin/activate ]]; then source .venv/bin/activate; fi
 NGPU=${NGPU:-2}
 WORKERS=${WORKERS:-$(nproc)}
 RUN="torchrun --standalone --nproc_per_node ${NGPU} -m araedge.train"

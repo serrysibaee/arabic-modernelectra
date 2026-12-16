@@ -100,7 +100,7 @@ if __name__ == "__main__":
     files = sorted(glob.glob(args.inputs, recursive=True))
     assert files, f"no files match {args.inputs}"
     t0, docs, toks = time.time(), 0, 0
-    with Pool(args.workers, initializer=_init) as pool:
+    with Pool(max(1, min(args.workers, len(files))), initializer=_init) as pool:
         for i, n_docs, n_tok, cached in pool.imap_unordered(work, list(enumerate(files))):
             docs += n_docs
             toks += n_tok
