@@ -32,8 +32,14 @@ def make_optimizer(model, cfg: dict):
     try:
         from optimi import StableAdamW
 
-        return StableAdamW(groups, lr=cfg["lr"], betas=betas, eps=eps, weight_decay=cfg.get("weight_decay", 0.01),
-                           decouple_lr=False)
+        kw = dict(lr=cfg["lr"], betas=betas, eps=eps, weight_decay=cfg.get("weight_decay", 0.01), decouple_lr=False)
+        # optimi >= 0.3 picks its Triton kernel whenever Triton is installed; that kernel needs a newer Triton
+        # than the one bundled with torch 2.6 (tl.sum(..., dtype=...)). The foreach (PyTorch) path is exact and,
+        # for a ~40M-parameter model, just as fast in practice. Set train.optimizer_triton: true to opt in.
+        try:
+            return StableAdamW(groups, triton=bool(cfg.get("optimizer_triton", False)), **kw)
+        except TypeError:  # optimi < 0.3 has no `triton` argument (and no Triton kernel)
+            return StableAdamW(groups, **kw)
     except ImportError:  # pragma: no cover
         print("[optim] torch-optimi not installed; falling back to torch AdamW")
         return torch.optim.AdamW(groups, lr=cfg["lr"], betas=betas, eps=eps)

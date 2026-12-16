@@ -10,7 +10,7 @@ requires-python = ">=3.10"
 license = {text = "Apache-2.0"}
 dependencies = ["torch>=2.4", "numpy", "pyyaml", "sentencepiece", "pyarrow",
                 "huggingface_hub>=0.30,<1.0",  # transformers 4.52 / tokenizers 0.21 need < 1.0
-                "torch-optimi"]
+                "torch-optimi>=0.3,<0.4"]
 
 [project.optional-dependencies]
 flash = ["flashdeberta", "triton>=3.0"]

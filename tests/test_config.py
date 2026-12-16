@@ -44,3 +44,17 @@ def test_share_fractions():
         share_fractions([5, 6], [None, 1.0])
     with pytest.raises(ValueError):
         share_fractions([5], [0.2])
+
+
+def test_optimizer_avoids_optimi_triton_kernel():
+    """optimi's Triton StableAdamW kernel needs a newer Triton than torch 2.6 ships (3.2): it must be off by default."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("optimi")
+    from araedge.optim import make_optimizer
+
+    model = torch.nn.Linear(4, 4)
+    opt = make_optimizer(model, {"lr": 1e-3})
+    assert type(opt).__name__ == "StableAdamW"
+    assert all(not g.get("triton", False) for g in opt.param_groups)
+    model(torch.randn(2, 4)).sum().backward()
+    opt.step()
