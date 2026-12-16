@@ -90,6 +90,19 @@ BUDGET=10 bash scripts/run_hq.sh all             # data -> gen -> phase1 -> phas
   tokens per step and the token budget stay the same.
 - **Ablations on the same data.** Run `DATA=hq bash scripts/run_ablation.sh`.
 
+**Measured speed on one A100-80GB** (`scripts/bench_throughput.sh`, FlashDeBERTa, bf16) and the resulting
+training time on one GPU:
+
+| Stage | Tokens/s | Peak memory | BUDGET=10 | BUDGET=5 |
+|---|---|---|---|---|
+| Generator 8L, 512 tokens | ~205k | 27 GB | 2B tokens, ~2.7 h | ~1.4 h |
+| Phase 1, discriminator 16L, 512 tokens | ~78.5k | 48 GB | 9B tokens, ~32 h | ~16 h |
+| Phase 2, rows up to 8192 tokens | ~26k | ~58 GB | 1B tokens, ~11 h | ~5.5 h |
+| **Total** (plus ~2–3 h for the `data` stage) | | | **~46 h** | **~23 h** |
+
+Two GPUs take about half as long. The Phase-2 figure was measured on synthetic rows of 1,000–8,190 tokens,
+so real Phase-2 rows, which are mostly close to 8k, may be somewhat slower.
+
 ## Running on the server (2× A100 80GB) — full AraMix run
 
 ```bash

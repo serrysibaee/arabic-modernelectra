@@ -10,7 +10,10 @@ _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -f "$_here/server.env" ]] && source "$_here/server.env"
 TOK_PER_STEP=${TOK_PER_STEP:-1280000}
 MICRO_TOKENS=${MICRO_TOKENS:-160000}
+PHASE2_MICRO_TOKENS=${PHASE2_MICRO_TOKENS:-128000}
 FREE_MB=${FREE_MB:-2000}
+# variable-length packed rows fragment the CUDA caching allocator (seen as "reserved but unallocated" OOMs)
+export PYTORCH_CUDA_ALLOC_CONF=${PYTORCH_CUDA_ALLOC_CONF:-expandable_segments:True}
 
 _gpu_used_mb() {  # memory.used (MiB) of GPU index $1, empty if unknown
   nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits 2>/dev/null \
@@ -54,8 +57,9 @@ pick_gpus() {
   return 0
 }
 
-batch_args() {  # trainer overrides: same tokens/step for any GPU count
-  local accum
-  accum=$(awk -v t="$TOK_PER_STEP" -v g="$NGPU" -v m="$MICRO_TOKENS" 'BEGIN{a=int(t/(g*m)+0.5); print (a<1?1:a)}')
-  echo "--set train.grad_accum=${accum} --set data.micro_batch_tokens=${MICRO_TOKENS}"
+batch_args() {  # trainer overrides: same tokens/step for any GPU count.  batch_args [micro_tokens]
+  local accum micro=${1:-$MICRO_TOKENS}
+  (( micro > MICRO_TOKENS )) && micro=$MICRO_TOKENS
+  accum=$(awk -v t="$TOK_PER_STEP" -v g="$NGPU" -v m="$micro" 'BEGIN{a=int(t/(g*m)+0.5); print (a<1?1:a)}')
+  echo "--set train.grad_accum=${accum} --set data.micro_batch_tokens=${micro}"
 }

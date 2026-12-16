@@ -17,7 +17,10 @@ import shutil
 import time
 from pathlib import Path
 
-import torch
+# must be set before the first CUDA allocation; avoids fragmentation OOMs with variable-length packed rows
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
+import torch  # noqa: E402
 import torch.distributed as dist
 
 from .config import load_config, resolve_steps

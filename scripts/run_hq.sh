@@ -134,7 +134,7 @@ case "$STAGE" in
     ;;
   gen)    plan; $RUN --config configs/hq/gen.yaml         $BATCH --set train.tokens="$GEN_TOK" "${@:2}" ;;
   phase1) plan; $RUN --config configs/hq/disc_phase1.yaml $BATCH --set train.tokens="$P1_TOK"  "${@:2}" ;;
-  phase2) plan; $RUN --config configs/hq/disc_phase2.yaml $BATCH --set train.tokens="$P2_TOK"  "${@:2}" ;;
+  phase2) plan; $RUN --config configs/hq/disc_phase2.yaml $(batch_args "$PHASE2_MICRO_TOKENS") --set train.tokens="$P2_TOK" "${@:2}" ;;
   export) python scripts/export_hf.py --ckpt runs/hq/disc_phase2/final --tokenizer $TOK --out export/AraEdge-M-HQ ;;
   all)
     for s in data gen phase1 phase2 export; do
