@@ -37,13 +37,55 @@ src/araedge/
   data.py         uint16 token stores, row index (overflow cascade), packed token-budget batches, exact resume
   optim.py        StableAdamW (torch-optimi) param groups, WSD schedule
   train.py        DDP training entry point (generator or discriminator), checkpoint/resume, logging
-scripts/          setup_server.sh, download_aramix.py, train_tokenizer.py, tokenize_corpus.py, build_rows.py,
-                  bench_throughput.sh, run_pipeline.sh, run_ablation.sh, export_hf.py
-configs/          base.yaml + gen_m / disc_m_phase1 / disc_m_phase2 / gen_s / disc_s / smoke, data/*.yaml
+scripts/          setup_server.sh, download_data.py, train_tokenizer.py, tokenize_corpus.py, build_rows.py,
+                  bench_throughput.sh, run_hq.sh (5-10B on AraMix-HQ), run_pipeline.sh (full AraMix run),
+                  run_ablation.sh, export_hf.py
+configs/          base.yaml + gen_m / disc_m_phase1 / disc_m_phase2 / gen_s / disc_s / smoke, hq/*.yaml, data/*.yaml
 tests/            window sampler (vs brute force), corruption, data/resume, packed≡padded, flash≡hf (GPU)
 ```
 
-## Running on the server (2× A100 80GB)
+## Small-budget run on AraMix-HQ (5–10B tokens) — recommended first run
+
+[AraMix-HQ](https://huggingface.co/datasets/AdaMLLab/AraMix-HQ) is the quality-filtered part of AraMix (mmBERT
+classifier, the top ~30% of AraMix-MinHash). In its authors' Arabic FineTasks runs it beats AraMix-Matched,
+FineWeb2-HQ and ArabicWeb24 at 5–10B training tokens. The mix used here:
+
+| Part | Source | Download |
+|---|---|---|
+| Generator + Phase 1 (512 tokens) | AraMix-HQ, a *stepped* shard slice (`0:179:4` for 10B, `0:179:8` for 5B), because the shards are sorted by source | 25 GB / 13 GB |
+| Phase 1, optional (`WIKI=1`, default) | Arabic Wikipedia 20231101 (articles ≥ 300 characters) | 1.3 GB |
+| Phase 2 long rows (≤ 8192 tokens) | [FinePDFs-Edu](https://huggingface.co/datasets/HuggingFaceFW/finepdfs-edu) Arabic: 172k long educational PDFs | 7.6 GB |
+| Phase 2 short rows (~20% of tokens) | AraMix-HQ shards 1, 61, 121, held out from Phase 1 | 1.6 GB |
+
+`BUDGET` counts discriminator tokens: Phase 1 gets 90% and Phase 2 gets 10%, and the generator gets another
+20% on top. Each stage's step count follows from `train.tokens`, so changing the batch size or the number of
+GPUs keeps the token budget.
+
+```bash
+git clone https://github.com/serrysibaee/arabic-modernelectra && cd arabic-modernelectra
+CUDA_WHL=cu124 bash scripts/setup_server.sh      # venv, torch, flashdeberta, tests incl. flash≡hf
+export HF_TOKEN=hf_...                           # optional, avoids download rate limits
+
+bash scripts/run_hq.sh preflight                 # GPUs, disk, RAM, plan + dry-run of the downloads
+NGPU=2 bash scripts/bench_throughput.sh          # speed test on synthetic data (optional)
+
+tmux new -s araedge
+BUDGET=10 bash scripts/run_hq.sh all             # data -> gen -> phase1 -> phase2 -> export/AraEdge-M-HQ
+# or one stage at a time: BUDGET=10 bash scripts/run_hq.sh {data|gen|phase1|phase2|export}
+```
+
+- **Re-running resumes.** Downloads, tokenized shards and training checkpoints are all picked up again.
+  Logs go to `logs/hq_<stage>.log` and `runs/hq/<stage>/log.jsonl`. The jsonl log includes `tok_per_s` and the
+  peak GPU memory `mem_GB`.
+- **Disk and RAM.** Peak disk is about 90 GB for `BUDGET=10` and about 60 GB for `BUDGET=5`. You can delete
+  `data/raw/` after the `data` stage. 64 GB of RAM is enough.
+- **Epoch report.** At the end, the `data` stage prints how many epochs each phase will read. If Phase 1 would
+  repeat data, it tells you how to take more shards.
+- **Out of GPU memory.** Pass `--set data.micro_batch_tokens=80000 --set train.grad_accum=8` after a training
+  stage. The token budget stays the same.
+- **Ablations on the same data.** Run `DATA=hq bash scripts/run_ablation.sh`.
+
+## Running on the server (2× A100 80GB) — full AraMix run
 
 ```bash
 git clone https://github.com/serrysibaee/arabic-modernelectra && cd arabic-modernelectra
@@ -93,7 +135,8 @@ Each run then goes through the same downstream evaluation to trace the classific
 |---|---|---|
 | 1 | AraMix `matched` (47.9M docs, cross-source agreement), shards 0–47 | ≤ 512 tokens |
 | 2 | long documents (≥ 6000 characters) from AraMix `minhash_deduped`, plus unseen `matched` shards 48–49 | ≤ 8192 tokens |
-| ablation | AraMix `matched`, shards 0–5 | ≤ 512 tokens |
+| ablation | AraMix `matched`, shards 0–5 (or the AraMix-HQ Phase-1 rows with `DATA=hq`) | ≤ 512 tokens |
+| HQ run | see "Small-budget run on AraMix-HQ" above (`configs/data/hq_phase*.yaml`) | ≤ 512 / ≤ 8192 |
 
 **How rows are built.**
 - Documents longer than a row are split into full chunks. A final partial chunk is kept only if it is at least half a row.

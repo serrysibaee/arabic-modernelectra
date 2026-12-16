@@ -1,0 +1,16 @@
+# AraMix-HQ small-budget run: 8-layer generator (half the discriminator), MLM p = 0.3.
+# scripts/run_hq.sh sets train.tokens from BUDGET (20% of it); steps = tokens / (GPUs x grad_accum x micro_batch_tokens).
+base: ../base.yaml
+mode: generator
+out_dir: runs/hq/gen
+seed: 43
+tokenizer: tokenizer/araedge-hq-64k
+model: {num_hidden_layers: 8}
+data: {rows: data/rows/hq_phase1.npy}
+train:
+  tokens: 2000000000
+  warmup: 0.05
+  stable: 0.85
+  decay: 0.10
+  final_lr_ratio: 0.1
+  save_every: 500

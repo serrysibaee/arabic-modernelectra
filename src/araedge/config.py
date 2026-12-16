@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from pathlib import Path
 from typing import Any
 
@@ -45,3 +46,28 @@ def get_path(cfg: dict, dotted: str, default: Any = None) -> Any:
             return default
         node = node[p]
     return node
+
+
+def select(items: list, spec: Any = None) -> list:
+    """Pick items by a Python-style slice ("0:48", "0:179:4", ":") or a comma list of indices ("1,61,121")."""
+    if spec is None or str(spec).strip() in ("", ":"):
+        return list(items)
+    s = str(spec).strip()
+    if ":" in s:
+        parts = [int(p) if p.strip() else None for p in s.split(":")]
+        if len(parts) > 3:
+            raise ValueError(f"bad slice {spec!r}")
+        return list(items)[slice(*parts)]
+    return [items[int(i)] for i in s.split(",") if i.strip()]
+
+
+def resolve_steps(tcfg: dict, dcfg: dict, world: int) -> int:
+    """Optimiser steps: `train.tokens` (a token budget) wins over `train.steps` when it is set.
+
+    tokens per step = GPUs x grad_accum x micro_batch_tokens (the packer fills each micro-batch to the budget).
+    """
+    tokens = tcfg.get("tokens")
+    if tokens:
+        per_step = int(world) * int(tcfg["grad_accum"]) * int(dcfg["micro_batch_tokens"])
+        return max(1, math.ceil(float(tokens) / per_step))
+    return int(tcfg["steps"])

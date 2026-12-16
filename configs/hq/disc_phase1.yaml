@@ -1,0 +1,15 @@
+# AraMix-HQ small-budget run: AraEdge-M discriminator Phase 1 (16 layers, 512 tokens), no decay (Phase 2 decays).
+# scripts/run_hq.sh sets train.tokens from BUDGET (90% of it).
+base: ../base.yaml
+mode: discriminator
+out_dir: runs/hq/disc_phase1
+tokenizer: tokenizer/araedge-hq-64k
+model: {num_hidden_layers: 16}
+generator: {checkpoint: runs/hq/gen/final}
+data: {rows: data/rows/hq_phase1.npy}
+train:
+  tokens: 9000000000
+  warmup: 0.07
+  stable: 0.93
+  decay: 0.0
+  save_every: 1000

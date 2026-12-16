@@ -19,7 +19,7 @@ import pyarrow.parquet as pq
 import sentencepiece as spm
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--parquet", required=True, help="glob of AraMix parquet files")
+ap.add_argument("--parquet", required=True, help="glob of parquet files with a `text` column (** allowed)")
 ap.add_argument("--docs", type=int, default=2_000_000, help="Arabic documents to sample")
 ap.add_argument("--english-docs", type=int, default=100_000, help="FineWeb-Edu docs for Latin script / code-switching (0 = none)")
 ap.add_argument("--vocab-size", type=int, default=64000)
@@ -48,7 +48,7 @@ def write_doc(f, text: str) -> int:
 
 
 if not text_path.exists():
-    files = sorted(glob.glob(args.parquet))
+    files = sorted(glob.glob(args.parquet, recursive=True))
     assert files, f"no files match {args.parquet}"
     quota = math.ceil(args.docs / len(files))
     n_docs = n_lines = 0

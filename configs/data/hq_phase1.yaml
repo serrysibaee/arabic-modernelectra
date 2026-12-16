@@ -1,0 +1,7 @@
+# AraMix-HQ run, Phase 1 + generator (512 tokens): every downloaded AraMix-HQ shard (a stepped slice chosen by
+# scripts/run_hq.sh) plus Arabic Wikipedia when it was downloaded (WIKI=1, ~3-5% of tokens).
+out: data/rows/hq_phase1.npy
+seed: 0
+sources:
+  - {store: data/tok/hq, max_len: 512, min_len: 32}
+  - {store: data/tok/wiki, max_len: 512, min_len: 32, optional: true}

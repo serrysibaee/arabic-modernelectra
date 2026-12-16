@@ -20,7 +20,7 @@ from pathlib import Path
 import torch
 import torch.distributed as dist
 
-from .config import load_config
+from .config import load_config, resolve_steps
 from .corruption import temperature_fn
 from .data import PackedBatches, Prefetcher
 from .modeling import Discriminator, Generator, load_generator, make_config, save_model
@@ -93,7 +93,8 @@ def main():
     mcfg = dict(cfg["model"])
     n_layers = mcfg.pop("num_hidden_layers")
     tcfg, ocfg, dcfg = cfg["train"], cfg.get("objective", {}), cfg["data"]
-    total_steps = int(tcfg["steps"])
+    total_steps = resolve_steps(tcfg, dcfg, world)  # train.tokens (budget) overrides train.steps
+    tokens_per_step = world * int(tcfg["grad_accum"]) * int(dcfg["micro_batch_tokens"])
 
     # ---------------------------------------------------------------- model + objective
     mode = cfg["mode"]
@@ -160,7 +161,8 @@ def main():
                         resume="allow")
     if is_main:
         print(f"[setup] mode={mode} backend={backend} world={world} encoder params={n_params / 1e6:.1f}M "
-              f"steps={total_steps} accum={tcfg['grad_accum']} micro_tokens={dcfg['micro_batch_tokens']}")
+              f"steps={total_steps} accum={tcfg['grad_accum']} micro_tokens={dcfg['micro_batch_tokens']} "
+              f"tokens/step={tokens_per_step / 1e6:.2f}M planned={total_steps * tokens_per_step / 1e9:.2f}B tokens")
 
     # ---------------------------------------------------------------- loop
     accum = int(tcfg["grad_accum"])
@@ -206,6 +208,8 @@ def main():
             rec.update({k: v / accum for k, v in sums.items()})
             if temp is not None:
                 rec["temperature"] = temp
+            if device.type == "cuda":  # peak since start, this rank (rank 0 is the one logged)
+                rec["mem_GB"] = round(torch.cuda.max_memory_allocated(device) / 2**30, 2)
             if diag_every and step % diag_every == 0 and mode == "discriminator":
                 objective.disc.eval()
                 with amp:

@@ -15,8 +15,8 @@ TOK=tokenizer/araedge-64k
 
 case "${1:-}" in
   data)
-    python scripts/download_aramix.py --subset matched
-    python scripts/download_aramix.py --subset minhash_deduped --shards 0:60
+    python scripts/download_data.py aramix-matched --out data/raw/aramix
+    python scripts/download_data.py aramix-minhash --shards 0:60 --out data/raw/aramix
     [ -f $TOK/meta.json ] || python scripts/train_tokenizer.py --parquet "data/raw/aramix/data/consensus/*.parquet" \
         --docs 2000000 --english-docs 100000 --vocab-size 64000 --out $TOK
     python scripts/tokenize_corpus.py --inputs "data/raw/aramix/data/consensus/*.parquet" --tokenizer $TOK \

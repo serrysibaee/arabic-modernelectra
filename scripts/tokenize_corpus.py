@@ -20,7 +20,7 @@ import pyarrow.parquet as pq
 import sentencepiece as spm
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--inputs", required=True, help="glob of parquet files")
+ap.add_argument("--inputs", required=True, help="glob of parquet files (** allowed)")
 ap.add_argument("--tokenizer", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--workers", type=int, default=8)
@@ -59,7 +59,11 @@ def work(job):
     i, path = job
     bin_path = OUT / f"shard_{i:05d}.bin"
     idx_path = OUT / f"shard_{i:05d}.idx.npy"
+    src_path = OUT / f"shard_{i:05d}.src"  # which input file this shard came from (guards against stale caches)
     if bin_path.exists() and idx_path.exists():
+        if src_path.exists() and src_path.read_text(encoding="utf-8") != Path(path).name:
+            raise RuntimeError(f"{bin_path} was made from {src_path.read_text(encoding='utf-8')}, not {Path(path).name}: "
+                             f"the input file list changed. Delete {OUT} and re-run.")
         offs = np.load(idx_path)
         return i, len(offs) - 1, int(offs[-1]), True
     pf = pq.ParquetFile(path)
@@ -84,6 +88,7 @@ def work(job):
                 n_tok += len(ids)
     offs = np.concatenate([[0], np.cumsum(np.asarray(lengths, dtype=np.int64))])
     np.save(idx_path, offs)
+    src_path.write_text(Path(path).name, encoding="utf-8")
     tmp.replace(bin_path)
     return i, len(lengths), n_tok, False
 
@@ -92,7 +97,7 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     meta_tok = json.loads((Path(args.tokenizer) / "meta.json").read_text(encoding="utf-8"))
     assert meta_tok["vocab_size"] <= 65535
-    files = sorted(glob.glob(args.inputs))
+    files = sorted(glob.glob(args.inputs, recursive=True))
     assert files, f"no files match {args.inputs}"
     t0, docs, toks = time.time(), 0, 0
     with Pool(args.workers, initializer=_init) as pool:

@@ -73,6 +73,22 @@ def rows_for_shard(offsets: np.ndarray, max_len: int, min_len: int, store_id: in
     return out
 
 
+def share_fractions(tokens: list[int], shares: list[float | None]) -> list[float]:
+    """Subsampling fraction per source so that sources with a target `share` make up that share of the total.
+
+    Sources without a share are kept whole. If a source has fewer tokens than its target, it is kept whole
+    (fraction 1.0) and its share ends up lower than asked.
+    """
+    fixed = sum(t for t, s in zip(tokens, shares) if s is None)
+    total_share = sum(s for s in shares if s is not None)
+    if not 0 <= total_share < 1:
+        raise ValueError(f"shares must sum to < 1, got {total_share}")
+    if fixed == 0 and total_share > 0:
+        raise ValueError("`share` needs at least one source without a share")
+    grand = fixed / (1.0 - total_share)
+    return [1.0 if s is None else min(1.0, s * grand / max(1, t)) for t, s in zip(tokens, shares)]
+
+
 def load_rows(path: str | Path):
     path = Path(path)
     rows = np.load(path, mmap_mode="r")

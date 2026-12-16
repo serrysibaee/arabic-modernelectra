@@ -1,0 +1,19 @@
+# AraMix-HQ small-budget run: Phase 2 long-context decay mix (<= 8192 tokens), re-warm then decay to 0.
+# The frozen generator runs with block-diagonal 512-token attention. run_hq.sh sets train.tokens (10% of BUDGET).
+base: ../base.yaml
+mode: discriminator
+out_dir: runs/hq/disc_phase2
+tokenizer: tokenizer/araedge-hq-64k
+model: {num_hidden_layers: 16}
+init_from: runs/hq/disc_phase1/final
+generator: {checkpoint: runs/hq/gen/final, chunk_attention: 512}
+data: {rows: data/rows/hq_phase2.npy}
+objective:
+  temperature: {schedule: constant, value: 0.9}
+train:
+  tokens: 1000000000
+  warmup: 0.06
+  stable: 0.44
+  decay: 0.50
+  final_lr_ratio: 0.0
+  save_every: 200
