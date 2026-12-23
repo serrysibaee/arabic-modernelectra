@@ -1,0 +1,188 @@
+# Downstream fine-tuning tasks (scripts/eval_finetune.py). Every dataset is public on the Hugging Face Hub, ungated and
+# stored as parquet, and is pinned to a commit so results stay reproducible. `files` maps a split to a glob inside the
+# repo; when there is no dev split, `dev_fraction` of train is held out (stratified, fixed seed).
+#
+# kind:    single | pair | multilabel | regression | ner
+# metric:  main metric used for LR selection and the report (accuracy | macro_f1 | jaccard | spearman | entity_f1).
+#          `f1_labels` restricts macro_f1 to some classes (the official metric of ArSarcasm-v2's tasks).
+# To add a task (e.g. ORCA files you downloaded yourself), copy an entry; `path:` (a local directory) can replace `repo:`.
+# Suites group tasks for `--tasks <suite>`.
+
+suites:
+  default: [xnli, arentail, ans_stance, ans_claim, arsarcasm_sarcasm, arsarcasm_sentiment, arsarcasm_dialect,
+            semeval18_emotion, osact4_offensive, osact4_hate, labr, anercorp, wikiann]
+  quick: [arentail, ans_stance, arsarcasm_sentiment, semeval18_emotion, anercorp]   # small and fast: the ablation grid
+  classification: [xnli, arentail, ans_stance, ans_claim, arsarcasm_sarcasm, arsarcasm_sentiment, arsarcasm_dialect,
+                   semeval18_emotion, osact4_offensive, osact4_hate, labr]
+  ner: [anercorp, wikiann]
+
+tasks:
+  # ---------------------------------------------------------------- inference / stance (ORCA NLI cluster)
+  xnli:
+    group: NLI
+    kind: pair
+    repo: facebook/xnli
+    revision: b8dd5d7af51114dbda02c0e3f6133f332186418e
+    files: {train: "ar/train-*.parquet", dev: "ar/validation-*.parquet", test: "ar/test-*.parquet"}
+    text: premise
+    text_pair: hypothesis
+    label: label
+    label_names: [entailment, neutral, contradiction]
+    metric: accuracy
+    max_len: 128
+    epochs: 2              # 392k (machine-translated) training pairs
+    cite: Conneau et al., 2018 (XNLI)
+  arentail:
+    group: NLI
+    kind: pair
+    repo: asas-ai/ArEntail
+    revision: 58a9924d48bdc6192c9e0e7d0e8683bd4135487f
+    files: {train: "data/train-*.parquet", test: "data/test-*.parquet"}
+    text: premise
+    text_pair: hypothesis
+    label: label
+    metric: accuracy
+    max_len: 128
+    epochs: 5
+    cite: Obeidat et al., 2024 (ArEntail)
+  ans_stance:
+    group: NLI
+    kind: pair
+    repo: asas-ai/ANS_Corpus
+    revision: 4945eba48d1eb51fd2aa5f576793478cd0af7c5a
+    files: {train: "stance/train-*.parquet", dev: "stance/dev-*.parquet", test: "stance/test-*.parquet"}
+    text: s1
+    text_pair: s2
+    label: stance
+    metric: macro_f1
+    max_len: 128
+    epochs: 5
+    cite: Khouja, 2020 (ANS)
+  # ---------------------------------------------------------------- sentence classification (ORCA SC cluster, ALUE)
+  ans_claim:
+    group: SC
+    kind: single
+    repo: asas-ai/ANS_Corpus
+    revision: 4945eba48d1eb51fd2aa5f576793478cd0af7c5a
+    files: {train: "claim/train-*.parquet", dev: "claim/dev-*.parquet", test: "claim/test-*.parquet"}
+    text: claim_s
+    label: fake_flag
+    metric: macro_f1
+    max_len: 64
+    epochs: 5
+    cite: Khouja, 2020 (ANS)
+  arsarcasm_sarcasm:
+    group: SC
+    kind: single
+    repo: arbml/ArSarcasm_v2
+    revision: 943096ddfc11811e3aa320cd38154f3433f732d5
+    files: {train: "data/train-*.parquet", test: "data/test-*.parquet"}
+    text: tweet
+    label: label
+    metric: macro_f1
+    f1_labels: [1]         # shared-task metric: F1 of the sarcastic class
+    max_len: 128
+    epochs: 5
+    cite: Abu Farha et al., 2021 (ArSarcasm-v2)
+  arsarcasm_sentiment:
+    group: SC
+    kind: single
+    repo: arbml/ArSarcasm_v2
+    revision: 943096ddfc11811e3aa320cd38154f3433f732d5
+    files: {train: "data/train-*.parquet", test: "data/test-*.parquet"}
+    text: tweet
+    label: sentiment
+    metric: macro_f1
+    f1_labels: [NEG, POS]  # shared-task metric: F1-PN
+    max_len: 128
+    epochs: 5
+    cite: Abu Farha et al., 2021 (ArSarcasm-v2)
+  arsarcasm_dialect:
+    group: SC
+    kind: single
+    repo: arbml/ArSarcasm_v2
+    revision: 943096ddfc11811e3aa320cd38154f3433f732d5
+    files: {train: "data/train-*.parquet", test: "data/test-*.parquet"}
+    text: tweet
+    label: dialect
+    metric: macro_f1
+    max_len: 128
+    epochs: 5
+    cite: Abu Farha et al., 2021 (ArSarcasm-v2)
+  semeval18_emotion:
+    group: SC
+    kind: multilabel
+    repo: SemEvalWorkshop/sem_eval_2018_task_1
+    revision: 9bf803837357caed8df8c9a8db8a20dd20d2c1df   # the Hub's parquet conversion (refs/convert/parquet)
+    files: {train: "subtask5.arabic/train/*.parquet", dev: "subtask5.arabic/validation/*.parquet",
+            test: "subtask5.arabic/test/*.parquet"}
+    text: Tweet
+    label_columns: [anger, anticipation, disgust, fear, joy, love, optimism, pessimism, sadness, surprise, trust]
+    metric: jaccard        # official E-c metric (ALUE SEC)
+    max_len: 128
+    epochs: 10
+    cite: Mohammad et al., 2018 (SemEval-2018 Task 1, E-c)
+  osact4_offensive:
+    group: SC
+    kind: single
+    repo: arbml/OSACT4_hatespeech
+    revision: 2fe9f6399ba7f3b5228660d8a3d0eec3ef4197a1
+    files: {train: "data/train-*.parquet", test: "data/validation-*.parquet"}   # official dev = our test
+    text: tweet
+    label: offensive
+    metric: macro_f1
+    max_len: 128
+    epochs: 5
+    cite: Mubarak et al., 2020 (OSACT4 subtask A; ALUE OOLD)
+  osact4_hate:
+    group: SC
+    kind: single
+    repo: arbml/OSACT4_hatespeech
+    revision: 2fe9f6399ba7f3b5228660d8a3d0eec3ef4197a1
+    files: {train: "data/train-*.parquet", test: "data/validation-*.parquet"}
+    text: tweet
+    label: hate
+    metric: macro_f1
+    max_len: 128
+    epochs: 5
+    cite: Mubarak et al., 2020 (OSACT4 subtask B; ALUE OHSD)
+  labr:
+    group: SC
+    kind: single
+    repo: mohamedadaly/labr
+    revision: 170054b58c3dc352be53ab1649a5338a6e19282a
+    files: {train: "plain_text/train-*.parquet", test: "plain_text/test-*.parquet"}
+    text: text
+    label: label
+    label_names: ["1", "2", "3", "4", "5"]   # star rating (balanced 5-class version)
+    metric: macro_f1
+    max_len: 256
+    epochs: 3
+    cite: Aly and Atiya, 2013 (LABR)
+  # ---------------------------------------------------------------- token level (ORCA SP cluster)
+  anercorp:
+    group: NER
+    kind: ner
+    repo: asas-ai/ANERCorp
+    revision: de185b65399563b30d58a1196c34fc3016219ac8   # CAMeL Lab train/test split, one word per row
+    files: {train: "data/train-*.parquet", test: "data/test-*.parquet"}
+    tokens: word
+    tags: tag
+    word_rows: true        # sentences end at . ! ? ؟
+    metric: entity_f1
+    max_len: 256
+    epochs: 5
+    cite: Benajiba et al., 2007; Obeid et al., 2020 (split)
+  wikiann:
+    group: NER
+    kind: ner
+    repo: unimelb-nlp/wikiann
+    revision: f0a3be6dc5564c0cc4150bb660144800a1f539d4
+    files: {train: "ar/train-*.parquet", dev: "ar/validation-*.parquet", test: "ar/test-*.parquet"}
+    tokens: tokens
+    tags: ner_tags
+    tag_names: [O, B-PER, I-PER, B-ORG, I-ORG, B-LOC, I-LOC]
+    metric: entity_f1
+    max_len: 128
+    epochs: 3
+    cite: Pan et al., 2017; Rahimi et al., 2019 (split)

@@ -13,7 +13,7 @@ source .venv/bin/activate
 pip install -U pip wheel
 pip install torch --index-url "https://download.pytorch.org/whl/${CUDA_WHL}"
 # one resolver run for everything, so nothing upgrades huggingface_hub past what transformers allows
-pip install -e ".[flash,hf,dev,data]"
+pip install -e ".[flash,hf,dev,data,eval]"
 pip check || echo "WARNING: pip check reported conflicts (see above)"
 
 python - <<'EOF'

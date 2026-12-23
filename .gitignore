@@ -2,6 +2,7 @@
 /data/
 /runs/
 /export/
+/results/
 /wandb/
 tokenizer/*/train_text.txt
 .venv/

@@ -8,7 +8,7 @@ ModernELECTRA has two parts:
 
 The original paper's training framework is not public. This repository is an independent, from-scratch implementation of the recipe as the paper describes it.
 
-> Status: **v0.1, pre-training pipeline**. The pipeline has been tested end to end on a small AraMix sample, both on CPU and with the transformers eager backend. The FlashDeBERTa (Triton) path is checked on the server by `tests/test_model.py::test_flash_matches_hf`. Evaluation code (ORCA/ALUE, NER, MTEB-Arabic) will come next.
+> Status: **v0.2, pre-training and evaluation pipelines**. The pre-training pipeline has been tested end to end on a small AraMix sample, both on CPU and with the transformers eager backend, and has trained AraEdge-M on AraMix-HQ. The FlashDeBERTa (Triton) path is checked on the server by `tests/test_model.py::test_flash_matches_hf`. The evaluation code (fine-tuning suite, NER, MTEB-Arabic) is tested on CPU with a tiny model; see [Evaluation](#evaluation).
 
 ## The recipe
 
@@ -37,11 +37,14 @@ src/araedge/
   data.py         uint16 token stores, row index (overflow cascade), packed token-budget batches, exact resume
   optim.py        StableAdamW (torch-optimi) param groups, WSD schedule
   train.py        DDP training entry point (generator or discriminator), checkpoint/resume, logging
+  hf_tokenizer.py Hugging Face fast tokenizer that keeps SentencePiece byte fallback (checked against SentencePiece)
+  evaluation/     tasks (registry + loading), metrics, finetune (LR sweep + seeds), embedding (mMARCO-ar + MTEB)
 scripts/          setup_server.sh, download_data.py, train_tokenizer.py, tokenize_corpus.py, build_rows.py,
                   bench_throughput.sh, run_hq.sh (5-10B on AraMix-HQ), run_pipeline.sh (full AraMix run),
-                  run_ablation.sh, export_hf.py
-configs/          base.yaml + gen_m / disc_m_phase1 / disc_m_phase2 / gen_s / disc_s / smoke, hq/*.yaml, data/*.yaml
-tests/            window sampler (vs brute force), corruption, data/resume, packed≡padded, flash≡hf (GPU)
+                  run_ablation.sh, export_hf.py, run_eval.sh, eval_finetune.py, eval_embed.py, eval_report.py
+configs/          base.yaml + gen_m / disc_m_phase1 / disc_m_phase2 / gen_s / disc_s / smoke, hq/*.yaml, data/*.yaml,
+                  eval/tasks.yaml (downstream tasks), eval/models.yaml (models and baselines)
+tests/            window sampler (vs brute force), corruption, data/resume, packed≡padded, flash≡hf (GPU), evaluation
 ```
 
 ## Small-budget run on AraMix-HQ (5–10B tokens) — recommended first run
@@ -146,6 +149,60 @@ python -m araedge.train --config configs/smoke.yaml --set mode=discriminator --s
 - **Boundary combination:** interpolation vs. concatenation.
 
 Each run then goes through the same downstream evaluation to trace the classification-vs-embedding trade-off.
+
+## Evaluation
+
+Every model goes through the same protocol, and all datasets are public, ungated parquet on the Hugging Face Hub, pinned
+to a commit. Install the extra dependencies once (`bash scripts/setup_server.sh` does it):
+`pip install -e ".[flash,hf,dev,data,eval]"`.
+
+```bash
+CUDA_VISIBLE_DEVICES=3 bash scripts/run_eval.sh export      # re-export AraEdge-M-HQ (tokenizer fix) + finished ablation runs
+CUDA_VISIBLE_DEVICES=3 bash scripts/run_eval.sh finetune    # fine-tuning suite, model set `main`
+CUDA_VISIBLE_DEVICES=4 bash scripts/run_eval.sh embed       # mMARCO-ar contrastive pass + MTEB-Arabic (another GPU)
+CUDA_VISIBLE_DEVICES=4 bash scripts/run_eval.sh raw         # MTEB-Arabic on the mean-pooled pre-trained encoders
+CUDA_VISIBLE_DEVICES=5 bash scripts/run_eval.sh ablation    # quick suite + raw/contrastive MTEB for export/ablation/*
+bash scripts/run_eval.sh report                             # -> results/report.md (+ CSV files)
+```
+
+Everything resumes: finished runs, contrastive models and MTEB tasks are skipped on re-run, so an interrupted stage is
+re-run with the same command. A model set (`main`, `ours`, `small`, `ablation`), model names, paths or Hub ids can follow
+the stage, e.g. `bash scripts/run_eval.sh finetune AraEdge-M-HQ,AraBERTv02`. Downloads go to the Hugging Face cache
+(about 15 GB for the baselines, datasets and mMARCO-ar); set `HF_HOME=/data/...` if the home disk is small.
+
+**Fine-tuning suite** (`configs/eval/tasks.yaml`, ORCA/ALUE-style, 13 tasks):
+
+| Group | Tasks (metric) |
+|---|---|
+| NLI / stance | XNLI-ar (acc), ArEntail (acc), ANS stance (macro-F1) |
+| Sentence classification | ANS claim, ArSarcasm-v2 sarcasm (F1 of the sarcastic class), sentiment (F1-PN), dialect, OSACT4 offensive and hate speech, LABR ratings (macro-F1); SemEval-2018 E-c emotions (Jaccard, multi-label) |
+| NER | ANERCorp (CAMeL split), WikiANN-ar (entity micro-F1, conlleval rules) |
+
+- **Protocol:** LR sweep {2e-5, 5e-5, 1e-4, 2e-4} at seed 0. The best dev epoch picks the LR, and 2 more seeds are run
+  at that LR. The report gives the test score of each run's best dev epoch, as mean ± std over the 3 seeds.
+- **Training:** each model's standard Hugging Face head; AdamW, 10% warm-up then linear decay, bf16, batch 32.
+- **Data:** tasks without a dev split hold out 10% of train (stratified, fixed seed). For NER, the first sub-token of
+  each word carries its tag, and long sentences are split at word boundaries so every word is scored.
+- **Sizes:** the `quick` suite (5 tasks) is meant for the ablation grid. `--max-train`, `--epochs`, `LRS` and `SEEDS`
+  shrink a run for a first look.
+- **ORCA:** the ORCA benchmark itself needs a manual access request and a loading script that datasets 5 no longer
+  runs. Once you have its files, add them as `path:` tasks.
+
+**Embeddings** (`src/araedge/evaluation/embedding.py`) follow the plan's backbone protocol:
+
+- **Contrastive pass:** one pass over 500k (query, positive, BM25-negative) triples of Arabic mMARCO. The loss is InfoNCE
+  with in-batch and hard negatives, using mean pooling, temperature 0.05, batch 128, LR 5e-5, 64/256-token queries and
+  passages. The settings are the same for every model.
+- **MTEB:** after the pass, ~23 Arabic text tasks of MTEB (`mteb` 2.x): STS, pair classification, classification,
+  reranking and retrieval. Multilingual tasks are cut to their Arabic-only subsets.
+- **`raw` mode:** the same MTEB tasks on the un-tuned, mean-pooled encoder. This probes what pre-training alone puts in
+  the final-layer states, which is where the window loss should matter most.
+- **Long context:** `--mteb long` adds MLDR-ar long-document retrieval, run with `--max-seq-length 8192` for AraEdge.
+
+**Tokenizer fix:** `transformers`' DeBERTa-v2 converter drops SentencePiece byte fallback, so its fast tokenizer maps
+emoji and rare characters to `[UNK]`. Pre-training saw them as byte tokens. `export_hf.py` now writes a fast tokenizer
+that keeps byte fallback and checks it token-for-token against SentencePiece. Re-export older models with
+`bash scripts/run_eval.sh export`.
 
 ## Data
 

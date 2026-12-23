@@ -231,8 +231,9 @@ def main():
                                                  "config": cfg})
         print(f"[done] saved {out_dir / 'final'}")
     loader.close()
-    if world > 1:
-        dist.barrier()
+    if dist.is_initialized():  # torchrun initialises a process group even for one GPU
+        if world > 1:
+            dist.barrier()
         dist.destroy_process_group()
 
 

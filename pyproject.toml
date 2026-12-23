@@ -17,6 +17,8 @@ flash = ["flashdeberta", "triton>=3.0"]
 hf = ["transformers==4.52.4", "protobuf"]
 dev = ["pytest"]
 data = ["datasets", "wandb"]  # tokenizer English sample, optional W&B logging
+eval = ["sentence-transformers>=5.1,<6", "mteb>=2.20,<3",  # embeddings (5.x: works with transformers 4.52)
+        "scikit-learn", "scipy"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

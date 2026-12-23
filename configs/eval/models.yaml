@@ -1,0 +1,29 @@
+# Models for the downstream evaluation (scripts/eval_finetune.py, scripts/eval_embed.py).
+# path: a local export directory or a Hugging Face model id (parameter counts are measured and saved with the results).
+# `--models` takes a set name, model names, or raw paths; the set `ablation` is every exported ablation run in
+# export/ablation/ (bash scripts/run_eval.sh export).
+
+models:
+  # ---- ours
+  AraEdge-M-HQ:               {path: export/AraEdge-M-HQ, group: ours}
+  AraEdge-M-HQ-phase1:        {path: export/AraEdge-M-HQ-phase1, group: ours}   # before the long-context decay
+  # ---- same recipe (ModernELECTRA), multilingual; Arabic is ~1.2% of its data
+  EdgeCoder-Multilingual-61M: {path: knowledgator/EdgeCoder-Multilingual-61M, group: same-recipe}
+  # ---- multilingual
+  mmBERT-small:               {path: jhu-clsp/mmBERT-small, group: multilingual}
+  Multilingual-MiniLM:        {path: microsoft/Multilingual-MiniLM-L12-H384, group: multilingual}
+  # ---- Arabic MLM encoders (base size: an upper reference)
+  AraBERTv02:                 {path: aubmindlab/bert-base-arabertv02, group: arabic}
+  CAMeLBERT-MSA:              {path: CAMeL-Lab/bert-base-arabic-camelbert-msa, group: arabic}
+  MARBERTv2:                  {path: UBC-NLP/MARBERTv2, group: arabic}
+  ARBERTv2:                   {path: UBC-NLP/ARBERTv2, group: arabic}
+  AraModernBERT:              {path: NAMAA-Space/AraModernBert-Base-V1.0, group: arabic}
+  ModernAraBERT:              {path: gizadatateam/ModernAraBERT, group: arabic}
+  # ---- Arabic RTD encoder
+  AraELECTRA:                 {path: aubmindlab/araelectra-base-discriminator, group: arabic-rtd}
+
+sets:
+  main: [AraEdge-M-HQ, EdgeCoder-Multilingual-61M, mmBERT-small, Multilingual-MiniLM, AraBERTv02, CAMeLBERT-MSA,
+         MARBERTv2, ARBERTv2, AraModernBERT, ModernAraBERT, AraELECTRA]
+  ours: [AraEdge-M-HQ, AraEdge-M-HQ-phase1]
+  small: [AraEdge-M-HQ, EdgeCoder-Multilingual-61M, mmBERT-small, Multilingual-MiniLM]
